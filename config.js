@@ -61,5 +61,7 @@ const CREDS = { email: g('GOOGLE_EMAIL') || g('EMAIL'), password: g('GOOGLE_PASS
 const groqApiKey = g('GROQ_API_KEY') || g('GROQ_KEY');
 const geminiKey = g('GEMINI_KEY');
 const naukriProfileUrl = g('NAUKRI_PROFILE_URL', 'https://www.naukri.com/mnjuser/profile');
+// Name used for the resume PDF uploaded to Naukri (date is added). Falls back to NAME.
+const resumeFileName = g('RESUME_FILE_NAME') || g('NAME');
 
-module.exports = { CV, CREDS, groqApiKey, geminiKey, naukriProfileUrl };
+module.exports = { CV, CREDS, groqApiKey, geminiKey, naukriProfileUrl, resumeFileName };

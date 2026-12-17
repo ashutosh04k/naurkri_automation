@@ -2,7 +2,7 @@
 
 Two scripts that keep your Naukri job search running on autopilot:
 
-1. **Profile Refresh** — toggles a `.` on your resume headline every hour so your profile always appears "recently updated" to recruiters.
+1. **Profile Refresh** — every hour, uploads your resume again as `Your_Name_DD-MM-YYYY.pdf` (for example `Ashutosh_Kumar_09-12-2026.pdf`) so your profile always appears "recently updated" to recruiters. Only the PDF you upload on the dashboard is used (**Resume uploaded to Naukri every hour** card, PDF only, max 2 MB). Upload and view only work on the computer running the dashboard. With no resume, the refresh fails and nothing on Naukri changes.
 2. **Auto Apply** — every morning applies to today's freshly posted jobs (less competition) matching your title, location, and experience.
 
 - Logs in automatically with your **Google account** (session saved after first login).
@@ -43,6 +43,7 @@ Open `.env` and fill in your details:
 | `GOOGLE_EMAIL` | Gmail you use to sign into Naukri |
 | `GOOGLE_PASSWORD` | Your Gmail password (stays local, never pushed) |
 | `NAME`, `PHONE`, `LOCATION` | Your contact details |
+| `RESUME_FILE_NAME` | Optional. Name of the resume PDF uploaded to Naukri; the date is added, e.g. `Your_Name_Full_Stack_Developer_09-12-2026.pdf`. Defaults to `NAME` |
 | `CURRENT_ROLE`, `SKILLS` | Your profile info for job applications |
 | `NOTICE_PERIOD` | e.g. `Immediate` or `30 days` |
 | `EXPECTED_CTC` | e.g. `14` (in LPA) |
@@ -65,7 +66,7 @@ node naukri-profile-refresh.js
 
 Check `naukri-refresh.log`:
 ```
-[14/9/2026, 9:00:01 AM] OK: headline dot added (verified) → "Immediate joiner | Software Engineer | ..."
+[9/12/2026, 9:00:01 am] OK: resume uploaded (verified) → Ashutosh_Kumar_09-12-2026.pdf
 ```
 
 **5. Test the auto-apply (dry run — no actual applications sent):**
@@ -148,7 +149,8 @@ git push origin main
    - `GOOGLE_EMAIL`: *(Your Google/Naukri email)*
    - `GOOGLE_PASSWORD`: *(Your password - used as fallback)*
    - `REFRESH_INTERVAL_MINS`: `60`
-6. Click **Deploy Web Service**.
+6. In **Secret Files**, add your resume PDF with the file name `naukri-resume.pdf`. (The cloud dashboard is public, so it can't take uploads. Never commit the PDF to git.)
+7. Click **Deploy Web Service**.
 
 ### 4. Health & Live Monitoring
 Once deployed, Render gives you a live URL (`https://your-service.onrender.com`):
@@ -210,7 +212,8 @@ npm run apply:dry  # Dry run — shows matches without applying
 | Symptom | Fix |
 |---|---|
 | `Google login did not complete` | Run `npm run login` and approve the 2-step verification prompt manually. |
-| `save did not stick` | Naukri changed its headline editor — open an issue. |
+| `No resume to upload` | Upload your PDF on the dashboard (or add the `naukri-resume.pdf` secret file on Render). |
+| `couldn’t find Naukri’s “Update resume” upload` / `upload did not stick` | Naukri changed its resume section — check `naukri-refresh-error-*.png`. |
 | No jobs found (`Found 0 listings`) | Normal if no fresh jobs posted today for that search — try again tomorrow. |
 | Any other error | Check `naukri-refresh-error-*.png` — screenshots of exactly what the browser saw. |
 | Want to start fresh | Delete `.naukri-chrome-profile/` and run `npm run login` again. |

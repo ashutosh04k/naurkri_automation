@@ -19,3 +19,17 @@ session-env.txt
 
 # deps
 node_modules/
+<<<<<<< Updated upstream
+=======
+
+# questions answered by AI / fallback (personal answers)
+ai-questions.json
+ai-questions.json.tmp
+qa-history.json
+qa-history.json.tmp
+# manual-apply checklist from the History dashboard
+manual-applied.json
+
+# the resume uploaded on the dashboard (personal)
+resume/
+>>>>>>> Stashed changes

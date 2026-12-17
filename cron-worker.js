@@ -35,7 +35,7 @@ async function executeRefreshJob(triggerSource = 'cron') {
     lastResult = {
       timestamp: new Date().toISOString(),
       status: 'success',
-      message: res.message || 'Profile headline updated successfully',
+      message: res.message || 'Resume uploaded',
       headline: res.headline || '',
     };
     log(`[${triggerSource}] Finished successfully.`);

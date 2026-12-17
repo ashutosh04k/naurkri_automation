@@ -107,11 +107,11 @@
               <span class="text-xs font-semibold tracking-wider uppercase text-indigo-400 bg-indigo-500/10 px-2.5 py-1 rounded-md border border-indigo-500/20">Master Action</span>
               <h2 class="text-xl font-bold text-white mt-1.5">Full Automation Pipeline</h2>
             </div>
-            <span class="text-xs text-slate-400 hidden sm:block">Refreshes Headline Dot + Applies to Newest 20 Jobs</span>
+            <span class="text-xs text-slate-400 hidden sm:block">Uploads Your Resume + Applies to Newest 20 Jobs</span>
           </div>
 
           <p class="text-xs sm:text-sm text-slate-300 mb-5 leading-relaxed">
-            Execute the complete job hunt sequence in one click. First updates your resume headline dot to push your profile to the top of recruiter searches, then scours matching jobs across all target cities and applies safely.
+            Execute the complete job hunt sequence in one click. First uploads your resume again (named with today’s date) to push your profile to the top of recruiter searches, then scours matching jobs across all target cities and applies safely.
           </p>
 
           <!-- The Big One-Click Button -->
@@ -138,7 +138,7 @@
             <span class="text-[10px] text-slate-500">Hourly</span>
           </div>
           <h3 class="text-xs font-bold text-white group-hover:text-indigo-300 transition">Refresh Profile</h3>
-          <p class="text-[11px] text-slate-400 mt-1">Toggles resume headline dot to refresh recruiter timestamp.</p>
+          <p class="text-[11px] text-slate-400 mt-1">Uploads your resume as Name_DD-MM-YYYY.pdf to refresh recruiter timestamp.</p>
         </button>
 
         <!-- Auto Apply Live -->
@@ -165,6 +165,22 @@
           <p class="text-[11px] text-slate-400 mt-1">Simulates the search and shows all matches without applying.</p>
         </button>
 
+      </section>
+
+      <!-- RESUME FOR THE HOURLY REFRESH -->
+      <section class="p-4 rounded-xl bg-surface-card border border-surface-border">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="min-w-0">
+            <p class="text-[10px] text-slate-500 uppercase tracking-wider font-semibold">Resume uploaded to Naukri every hour</p>
+            <p id="nrName" class="text-xs font-semibold text-slate-200 truncate mt-0.5">Loading…</p>
+            <p id="nrMeta" class="text-[11px] text-slate-400 mt-0.5"></p>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <a id="nrView" href="/api/resume/file" target="_blank" rel="noopener" class="hidden px-2.5 py-1 text-[11px] rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-surface-border transition">View</a>
+            <button id="nrBtn" onclick="document.getElementById('nrInput').click()" class="hidden px-2.5 py-1 text-[11px] rounded-lg bg-indigo-600/90 hover:bg-indigo-600 text-white font-semibold transition disabled:opacity-50">Upload PDF</button>
+            <input type="file" id="nrInput" accept="application/pdf,.pdf" class="hidden" onchange="uploadNaukriResume(this)">
+          </div>
+        </div>
       </section>
 
       <!-- LIVE TERMINAL CONSOLE -->
@@ -696,6 +712,58 @@
       }
     }
 
+    // ── Resume for the hourly refresh ──────────────────────────────
+    function renderNaukriResume(r) {
+      const name = document.getElementById('nrName'), meta = document.getElementById('nrMeta');
+      document.getElementById('nrBtn').classList.toggle('hidden', !r.canUpload);
+      document.getElementById('nrView').classList.toggle('hidden', !(r.canUpload && r.available));
+      if (r.available && r.canUpload) {
+        name.textContent = r.originalName || 'naukri-resume.pdf';
+        const when = r.uploadedAt ? ` · uploaded here ${new Date(r.uploadedAt).toLocaleString()}` : ` · from the ${r.source}`;
+        meta.textContent = `${Math.round(r.size / 1024)} KB${when} · goes to Naukri as ${r.nextName}`;
+        meta.className = 'text-[11px] text-slate-400 mt-0.5';
+        document.getElementById('nrBtn').textContent = 'Replace PDF';
+      } else if (r.available) {
+        name.textContent = 'Resume ready';
+        meta.textContent = 'Upload and view only work on the computer running the dashboard.';
+        meta.className = 'text-[11px] text-slate-400 mt-0.5';
+      } else {
+        name.textContent = 'No resume uploaded';
+        meta.textContent = r.problem || (r.canUpload ? 'Upload your PDF (max 2 MB). The hourly refresh fails until you do.' : 'Add the PDF on the computer running the dashboard, or as the secret file naukri-resume.pdf on Render.');
+        meta.className = 'text-[11px] text-amber-300 mt-0.5';
+        document.getElementById('nrBtn').textContent = 'Upload PDF';
+      }
+    }
+    async function loadNaukriResume() {
+      try {
+        const res = await fetch('/api/resume', { cache: 'no-store' });
+        if (!res.ok) throw new Error();
+        renderNaukriResume(await res.json());
+      } catch {
+        document.getElementById('nrName').textContent = 'Restart the dashboard to upload your resume here.';
+      }
+    }
+    async function uploadNaukriResume(input) {
+      const file = input.files[0];
+      input.value = '';
+      if (!file) return;
+      if (!/\.pdf$/i.test(file.name)) { alert('Choose a .pdf file.'); return; }
+      if (file.size > 2 * 1024 * 1024) { alert('The PDF is bigger than 2 MB, which is Naukri’s limit.'); return; }
+      const btn = document.getElementById('nrBtn');
+      btn.disabled = true; btn.textContent = 'Uploading…';
+      try {
+        const res = await fetch('/api/resume', { method: 'POST', headers: { 'Content-Type': 'application/pdf', 'X-File-Name': encodeURIComponent(file.name) }, body: file });
+        const out = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(out.error || 'Upload failed.');
+        renderNaukriResume(out);
+      } catch (err) {
+        alert(err.message === 'Failed to fetch' ? 'Could not reach the dashboard. Is it running?' : err.message);
+        loadNaukriResume();
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
     function escapeHtml(str) {
       return String(str ?? '').replace(/[&<>"']/g, c => ({
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -706,6 +774,7 @@
     window.addEventListener('DOMContentLoaded', () => {
       setupSSE();
       loadData();
+      loadNaukriResume();
 
       // Auto re-fetch when returning to browser tab
       document.addEventListener('visibilitychange', () => {
