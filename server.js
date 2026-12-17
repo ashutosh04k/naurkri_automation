@@ -6,7 +6,13 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
+<<<<<<< Updated upstream
 const { CV, naukriProfileUrl } = require('./config');
+=======
+const { CV, naukriProfileUrl, resumeFileName } = require('./config');
+const insights = require('./insights');
+const naukriResume = require('./naukri-resume');
+>>>>>>> Stashed changes
 
 const PORT = process.env.PORT || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -164,6 +170,21 @@ function getData() {
     appliedList,
     externalList,
   };
+}
+
+// True only for a request made on this computer to localhost (not through Render or another device).
+// The Host and Origin checks stop other websites open in your browser from using it.
+function isLocalRequest(req) {
+  const addr = String(req.socket.remoteAddress || '');
+  if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(addr)) return false;
+  if (req.headers['x-forwarded-for']) return false;
+  const host = String(req.headers.host || '').replace(/:\d+$/, '');
+  if (!['localhost', '127.0.0.1', '[::1]'].includes(host)) return false;
+  const origin = req.headers.origin;
+  if (origin) {
+    try { if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(origin).hostname)) return false; } catch { return false; }
+  }
+  return true;
 }
 
 function runScript(scriptFile, args, taskName, onFinish) {
@@ -373,6 +394,56 @@ const server = http.createServer((req, res) => {
     });
     res.end(JSON.stringify(getData()));
     return;
+  }
+
+  // 3a. Resume for the hourly refresh. Uploading and viewing only work on this computer
+  // (the dashboard on Render is public, so there the PDF comes from a secret file).
+  if (pathname === '/api/resume' || pathname === '/api/resume/file') {
+    const local = isLocalRequest(req);
+    const send = (code, body) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(body)); };
+    if (pathname === '/api/resume' && req.method === 'GET') {
+      const info = naukriResume.info();
+      return send(200, local ? { ...info, canUpload: true, nextName: naukriResume.uploadName(resumeFileName) } : { available: info.available, canUpload: false });
+    }
+    if (!local) {
+      req.resume();
+      return send(403, { error: 'The resume can only be uploaded or viewed on the computer running the dashboard.' });
+    }
+    if (pathname === '/api/resume/file' && req.method === 'GET') {
+      const r = naukriResume.current();
+      if (!r || r.problem) return send(404, { error: 'No resume uploaded.' });
+      res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Disposition': 'inline; filename="naukri-resume.pdf"', 'Cache-Control': 'no-store' });
+      return res.end(r.buf);
+    }
+    if (pathname === '/api/resume' && req.method === 'POST') {
+      if (activeTask && /refresh/i.test(activeTask.name)) {
+        req.resume();
+        return send(409, { error: 'A profile refresh is running. Upload again when it finishes.' });
+      }
+      const chunks = [];
+      let size = 0;
+      let tooBig = false;
+      req.on('data', (c) => {
+        size += c.length;
+        if (size > naukriResume.MAX_BYTES) tooBig = true;
+        else chunks.push(c);
+      });
+      req.on('end', () => {
+        try {
+          if (tooBig) throw new naukriResume.ResumeError('The PDF is bigger than 2 MB, which is Naukri’s limit.');
+          let name = 'resume.pdf';
+          try { name = decodeURIComponent(String(req.headers['x-file-name'] || 'resume.pdf')); } catch {}
+          naukriResume.save(Buffer.concat(chunks), name);
+          logToClients('[RESUME] New resume saved. The next profile refresh uploads it to Naukri.\n', 'system');
+          return send(200, { ok: true, ...naukriResume.info(), canUpload: true, nextName: naukriResume.uploadName(resumeFileName) });
+        } catch (err) {
+          return send(err.code === 400 ? 400 : 500, { error: err.message });
+        }
+      });
+      return;
+    }
+    req.resume();
+    return send(405, { error: 'Method not allowed' });
   }
 
   // 3b. Custom Answers Q&A API (GET & POST)

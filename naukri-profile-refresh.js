@@ -1,6 +1,9 @@
 /**
- * Naukri Profile Refresh — toggles a trailing "." on the resume headline
+ * Naukri Profile Refresh — uploads your resume again, named <Your_Name>_<DD-MM-YYYY>.pdf,
  * so the profile counts as "updated" every run.
+ *
+ * Only the PDF you uploaded on the dashboard (resume/naukri-resume.pdf) is ever uploaded,
+ * or /etc/secrets/naukri-resume.pdf on Render. With no resume, the run fails and nothing changes.
  *
  * Hourly:  Windows Task Scheduler runs:  node naukri-profile-refresh.js   (off-screen Chrome)
  * Debug:   node naukri-profile-refresh.js login                           (visible Chrome window)
@@ -13,7 +16,8 @@ const { chromium } = require('playwright-core');
 const path = require('path');
 const fs = require('fs');
 const { execSync } = require('child_process');
-const { CREDS, naukriProfileUrl } = require('./config'); // credentials + profile URL come from .env, never hard-coded
+const { CREDS, CV, naukriProfileUrl, resumeFileName } = require('./config'); // credentials + profile URL come from .env, never hard-coded
+const naukriResume = require('./naukri-resume');
 
 const PROFILE_URL = naukriProfileUrl;
 const LOGIN_URL = `https://www.naukri.com/nlogin/login?URL=${PROFILE_URL}`;
@@ -152,8 +156,32 @@ async function googleLogin(ctx, page) {
   );
 }
 
+// Naukri's resume file input (the "Update resume" button). Never opens a file window.
+async function findResumeInput(page) {
+  const candidates = [
+    page.locator('input#attachCV[type="file"]'),
+    page.locator('#lazyAttachCV input[type="file"], .attachCV input[type="file"]'),
+    page.locator('section, div').filter({ hasText: /update resume|upload resume/i }).locator('input[type="file"]'),
+  ];
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline) {
+    for (const loc of candidates) {
+      if (await loc.count().catch(() => 0)) return loc.first();
+    }
+    await page.waitForTimeout(1000);
+  }
+  throw new Error('couldn’t find Naukri’s “Update resume” upload on the profile page');
+}
+
 async function refreshProfile() {
   log('Starting profile refresh procedure...');
+  // Check the resume before opening Chrome, so a missing file fails fast
+  const ready = naukriResume.current();
+  if (!ready || ready.problem) {
+    const msg = ready && ready.problem ? ready.problem : 'No resume to upload. Upload your PDF on the Naukri dashboard first (or add /etc/secrets/naukri-resume.pdf on Render).';
+    log(`ERROR: ${msg}`);
+    throw new Error(msg);
+  }
 
   const launchArgs = [
     '--disable-blink-features=AutomationControlled',
@@ -197,33 +225,44 @@ async function refreshProfile() {
       await page.goto(PROFILE_URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
     }
 
-    // Resume headline widget → pencil icon → textarea → save
-    const editIcon = page.locator('#lazyResumeHead span.edit.icon, [data-ga-track*="resumeHeadline"] .edit');
-    await editIcon.first().waitFor({ timeout: 30000 });
-    await editIcon.first().click();
+    const copy = naukriResume.datedCopy(resumeFileName);
+    try {
+      const { fileName } = copy;
+      log(`Uploading resume as ${fileName} (from the ${copy.source})...`);
 
-    const textarea = page.locator('#resumeHeadlineTxt');
-    await textarea.waitFor({ timeout: 15000 });
-    const current = (await textarea.inputValue()).trimEnd();
-    const updated = current.endsWith('.') ? current.slice(0, -1) : current + '.';
+      // The file goes straight into Naukri's file input, so no file window opens
+      const input = await findResumeInput(page);
+      // Later runs on the same day use the same name, so the name alone isn't proof:
+      // also accept Naukri's success message, or its server saying the upload request worked
+      const shownBefore = await page.evaluate((name) => document.body.innerText.includes(name), fileName);
+      let serverOk = false;
+      const onResponse = (r) => {
+        const m = r.request().method();
+        if ((m === 'POST' || m === 'PUT') && /resume|attachcv|cv|upload|file/i.test(r.url()) && r.ok()) serverOk = true;
+      };
+      page.on('response', onResponse);
+      try {
+        await input.setInputFiles(copy.path);
+        const done = await page.waitForFunction(([name, before]) => (!before && document.body.innerText.includes(name))
+          || /resume has been successfully uploaded|successfully uploaded|uploaded successfully/i.test(document.body.innerText),
+        [fileName, shownBefore], { timeout: 60000, polling: 500 }).then(() => true, () => false);
+        await page.waitForTimeout(3000);
+        if (!done && !serverOk) throw new Error('Naukri didn’t confirm the upload within a minute');
+      } finally {
+        page.off('response', onResponse);
+      }
 
-    await textarea.fill(updated);
-    await page.getByRole('button', { name: /^save$/i }).first().click();
-    await textarea.waitFor({ state: 'hidden', timeout: 15000 });
+      // A message isn't proof the upload stuck: reload from the server and look for the file name
+      await page.goto(PROFILE_URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
+      const shown = await page.waitForFunction((name) => document.body.innerText.includes(name), fileName, { timeout: 30000 }).then(() => true, () => false);
+      if (!shown) throw new Error(`upload did not stick — Naukri doesn't show "${fileName}" after reloading the profile`);
 
-    // modal closing isn't proof the save stuck — reload from the server and re-read
-    await page.goto(PROFILE_URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
-    await editIcon.first().waitFor({ timeout: 30000 });
-    await editIcon.first().click();
-    await textarea.waitFor({ timeout: 15000 });
-    const saved = (await textarea.inputValue()).trimEnd();
-    if (saved !== updated) {
-      throw new Error(`save did not stick — server headline is "${saved.slice(0, 60)}", expected "${updated.slice(0, 60)}"`);
+      const actionMsg = `OK: resume uploaded (verified) → ${fileName}`;
+      log(actionMsg);
+      return { success: true, message: actionMsg, fileName };
+    } finally {
+      copy.remove();
     }
-
-    const actionMsg = `OK: headline ${current.endsWith('.') ? 'dot removed' : 'dot added'} (verified) → "${updated.slice(0, 60)}"`;
-    log(actionMsg);
-    return { success: true, message: actionMsg, headline: updated };
   } catch (err) {
     if (ctx) {
       const pages = ctx.pages();
