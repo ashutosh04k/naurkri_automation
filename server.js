@@ -6,13 +6,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
-<<<<<<< Updated upstream
 const { CV, naukriProfileUrl } = require('./config');
-=======
-const { CV, naukriProfileUrl, resumeFileName } = require('./config');
-const insights = require('./insights');
-const naukriResume = require('./naukri-resume');
->>>>>>> Stashed changes
 
 const PORT = process.env.PORT || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
