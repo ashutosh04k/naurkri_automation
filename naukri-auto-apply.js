@@ -10,6 +10,7 @@ const path = require('path');
 const fs   = require('fs');
 const { CV, groqApiKey, geminiKey } = require('./config');
 const { handleApplicationDrawer } = require('./naukri-form-ai');
+const { isChatOpen } = require('./naukri-chatbot');
 
 const PROFILE_DIR  = path.join(__dirname, '.naukri-chrome-profile');
 const LOG_FILE     = path.join(__dirname, 'naukri-apply.log');
@@ -447,7 +448,8 @@ async function applyToJob(page, jobUrl, applied, external) {
       '[class*="apply-message"]',
       '[class*="success-msg"]',
     ];
-    for (const s of successSels) {
+    // While the chat is open, a question such as "Have you already applied…" isn't a confirmation
+    if (!(await isChatOpen(page))) for (const s of successSels) {
       if (await page.locator(s).first().isVisible().catch(() => false)) {
         applied.add(jobUrl);
         saveApplied(applied);
@@ -456,14 +458,15 @@ async function applyToJob(page, jobUrl, applied, external) {
     }
 
     // Modal or questionnaire / chatbot drawer
-    const ok = await handleApplicationDrawer(page, { CV, groqApiKey, geminiKey, log });
+    const ok = await handleApplicationDrawer(page, { CV, groqApiKey, geminiKey, log, job: { url: jobUrl, title: info.title, company: info.company } });
+    if (ok === 'needs-answer') return 'needs-answer';
     if (ok) {
       applied.add(jobUrl);
       saveApplied(applied);
       return 'applied';
     }
 
-    for (const s of successSels) {
+    if (!(await isChatOpen(page))) for (const s of successSels) {
       if (await page.locator(s).first().isVisible().catch(() => false)) {
         applied.add(jobUrl);
         saveApplied(applied);

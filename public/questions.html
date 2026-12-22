@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Questions to answer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = { darkMode: 'class', theme: { extend: { colors: { surface: { dark: '#0f172a', card: '#131a2a', border: '#273449' } } } } };
+  </script>
+  <style>body { background: #0b0f19; }</style>
+</head>
+<body class="text-slate-100 min-h-screen font-sans">
+  <header class="border-b border-surface-border bg-surface-dark/95 sticky top-0 z-40 px-4 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-3">
+      <a href="/" class="text-xs text-slate-400 hover:text-white px-2.5 py-1.5 rounded-lg hover:bg-slate-800 transition">← Dashboard</a>
+      <div>
+        <h1 class="text-base font-bold tracking-tight">Questions to answer</h1>
+        <p class="text-[11px] text-slate-400">What stopped Auto-Apply. Answers you save are used from the next run.</p>
+      </div>
+    </div>
+    <button id="refresh" class="px-3 py-1.5 text-xs rounded-lg bg-slate-800 hover:bg-slate-700 border border-surface-border text-slate-300 transition">Refresh</button>
+  </header>
+
+  <main class="max-w-4xl mx-auto px-4 lg:px-8 py-5 space-y-8">
+    <p id="message" role="status" class="hidden text-xs rounded-lg border px-3 py-2"></p>
+
+    <section>
+      <h2 class="text-sm font-bold">Needs your answer <span id="needsCount" class="text-slate-400 font-normal"></span></h2>
+      <p class="text-xs text-slate-400 mt-1 mb-3">The bot stopped rather than guess. Only save what’s true: it’s sent to employers as your answer.</p>
+      <div id="needs" class="space-y-3"></div>
+    </section>
+
+    <section>
+      <h2 class="text-sm font-bold">Bot problems <span id="problemsCount" class="text-slate-400 font-normal"></span></h2>
+      <p class="text-xs text-slate-400 mt-1 mb-3">The bot had an answer or found nothing to fill in, but couldn’t get past the question. If Naukri rejected an answer, saving a different one here can help.</p>
+      <div id="problems" class="space-y-3"></div>
+    </section>
+
+    <section>
+      <h2 class="text-sm font-bold">Saved answers <span id="savedCount" class="text-slate-400 font-normal"></span></h2>
+      <p class="text-xs text-slate-400 mt-1 mb-3">Short entries such as “aws” are keywords: they answer any question containing that word. A full question always wins over a keyword.</p>
+      <div id="saved" class="space-y-3"></div>
+    </section>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    function el(tag, cls, text) {
+      const e = document.createElement(tag);
+      if (cls) e.className = cls;
+      if (text != null) e.textContent = text;
+      return e;
+    }
+    function say(text, bad) {
+      const m = $('message');
+      m.textContent = text;
+      m.className = `text-xs rounded-lg border px-3 py-2 ${bad ? 'border-rose-500/40 text-rose-300 bg-rose-500/10' : 'border-emerald-500/40 text-emerald-300 bg-emerald-500/10'}`;
+    }
+
+    let nextId = 0;
+    // The answer box: the form's own options where we know them, otherwise text
+    function answerInput(item, current) {
+      const chosen = (Array.isArray(current) ? current : current != null ? [current] : []).map(String);
+      const options = item.options || [];
+      const wrap = el('div', 'mt-3');
+      const known = options.length && item.kind !== 'text' && chosen.every((c) => options.includes(c));
+      if (!known) {
+        const input = el('input', 'w-full px-3 py-2 text-sm rounded-lg bg-slate-900 border border-surface-border text-slate-100 focus:outline-none focus:border-sky-500');
+        input.type = 'text';
+        input.maxLength = 500;
+        input.placeholder = 'Your answer';
+        input.setAttribute('aria-label', `Answer to: ${item.question}`);
+        input.value = chosen.join(', ');
+        wrap.append(input);
+        const skip = item.kind === 'text' && options.find((o) => /^skip\b/i.test(o));
+        if (skip) {
+          const b = el('button', 'mt-2 text-[11px] text-sky-300 hover:underline', `Use “${skip}” instead`);
+          b.type = 'button';
+          b.onclick = () => { input.value = skip; };
+          wrap.append(b);
+        }
+        return { wrap, read: () => input.value.trim() };
+      }
+      const name = `q${nextId++}`;
+      const many = item.kind === 'checkbox';
+      wrap.classList.add('flex', 'flex-wrap', 'gap-2');
+      for (const o of options) {
+        const label = el('label', 'inline-flex items-center gap-2 text-xs px-3 py-1.5 rounded-lg border border-surface-border bg-slate-900 cursor-pointer hover:border-slate-500');
+        const input = el('input');
+        input.type = many ? 'checkbox' : 'radio';
+        input.name = name;
+        input.value = o;
+        input.checked = chosen.includes(o);
+        label.append(input, el('span', '', o));
+        wrap.append(label);
+      }
+      return { wrap, read: () => { const v = [...wrap.querySelectorAll('input:checked')].map((i) => i.value); return many ? v : v[0] || ''; } };
+    }
+
+    async function save(question, answer, done) {
+      try {
+        const res = await fetch('/api/questions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question, answer }) });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+        render(data);
+        say(done);
+      } catch (err) {
+        say(`Not saved: ${err.message || 'the dashboard didn’t answer'}`, true);
+      }
+    }
+
+    function card(item, { current, details, remove }) {
+      const box = el('article', 'p-4 rounded-xl bg-surface-card border border-surface-border');
+      const head = el('div', 'flex items-start justify-between gap-3');
+      head.append(el('h3', 'text-sm font-semibold break-words min-w-0', item.question));
+      if (item.count) head.append(el('span', 'shrink-0 text-[11px] text-amber-300', item.earlier ? `asked ${item.count}×` : `${item.count} job${item.count === 1 ? '' : 's'}`));
+      box.append(head);
+      if (details) box.append(el('p', 'text-[11px] text-slate-400 mt-1 break-words', details));
+      if (item.jobs && item.jobs.length) {
+        const jobs = el('p', 'text-[11px] text-slate-400 mt-1');
+        jobs.append('Asked by: ');
+        item.jobs.forEach((j, i) => {
+          if (i) jobs.append(', ');
+          const name = [j.title, j.company].filter(Boolean).join(' at ') || 'job';
+          if (/^https:\/\/www\.naukri\.com\//.test(j.url)) {
+            const a = el('a', 'text-sky-300 hover:underline', name);
+            a.href = j.url; a.target = '_blank'; a.rel = 'noopener';
+            jobs.append(a);
+          } else jobs.append(name);
+        });
+        box.append(jobs);
+      }
+      const { wrap, read } = answerInput(item, current);
+      box.append(wrap);
+      const actions = el('div', 'flex gap-2 mt-3');
+      const btn = el('button', 'px-3 py-1.5 text-xs font-semibold rounded-lg bg-sky-600 hover:bg-sky-500 text-white', 'Save');
+      btn.onclick = () => {
+        const v = read();
+        if (!v.length) return say('Enter or choose an answer first.', true);
+        save(item.question, v, 'Saved. The next Auto-Apply run uses it.');
+      };
+      actions.append(btn);
+      if (remove) {
+        const del = el('button', 'px-3 py-1.5 text-xs rounded-lg border border-surface-border text-slate-300 hover:bg-slate-800', 'Remove');
+        del.onclick = () => { if (confirm(`Remove your saved answer to “${item.question}”?`)) save(item.question, '', 'Removed.'); };
+        actions.append(del);
+      }
+      box.append(actions);
+      return box;
+    }
+
+    function fill(id, cards, empty) {
+      $(`${id}Count`).textContent = `(${cards.length})`;
+      $(id).replaceChildren(...(cards.length ? cards : [el('p', 'text-xs text-slate-500', empty)]));
+    }
+    function render(d) {
+      const savedFor = Object.fromEntries(d.saved.map((s) => [s.question, s.answer]));
+      fill('needs', d.needs.map((i) => card(i, { details: i.earlier ? 'From earlier runs, before jobs were recorded.' : '' })), 'Nothing is waiting for you.');
+      fill('problems', d.problems.map((i) => card(i, { current: savedFor[i.question], details: [i.reason === 'not-saved' ? 'The answer wasn’t accepted' : 'The bot can’t fill this in yet', i.detail].filter(Boolean).join(': ') })), 'None recorded yet. They appear after the next Auto-Apply run.');
+      fill('saved', d.saved.map((s) => card(s, { current: s.answer, remove: true })), 'No saved answers yet.');
+    }
+    async function load() {
+      try {
+        const res = await fetch('/api/questions', { cache: 'no-store' });
+        if (!res.ok) throw new Error();
+        render(await res.json());
+      } catch { say('Couldn’t load the questions. Restart the dashboard and try again.', true); }
+    }
+    $('refresh').onclick = () => { $('message').className = 'hidden'; load(); };
+    load();
+  </script>
+</body>
+</html>

@@ -166,6 +166,10 @@ Once deployed, Render gives you a live URL (`https://your-service.onrender.com`)
 
 ---
 
+## Questions that stop Auto-Apply
+
+When an application asks something the bot can't answer from your profile, it stops instead of guessing. Open **Questions to answer** on the dashboard (`/questions.html`) to see those questions, most frequent first, and save your answers. They go in `custom-answers.json` (git-ignored), not `.env`, and the next run uses them. On Render, add your copy as a secret file named `custom-answers.json`.
+
 ## Web Dashboard (One-Click Control Center)
 
 Launch the real-time web dashboard:

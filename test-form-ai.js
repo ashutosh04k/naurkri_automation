@@ -110,7 +110,7 @@ async function runTests() {
         options: ['Yes', 'No'],
         inputType: 'chip'
       },
-      expected: 'Yes'
+      expected: null // only the AI may answer this, and these tests run without it
     },
     {
       name: 'Visa sponsorship',

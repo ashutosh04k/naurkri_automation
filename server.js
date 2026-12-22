@@ -9,6 +9,8 @@ const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { CV, naukriProfileUrl, resumeFileName, dashboardPassword } = require('./config');
 const naukriResume = require('./naukri-resume');
+const insights = require('./insights');
+const failedQuestions = require('./failed-questions');
 
 const PORT = process.env.PORT || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -228,7 +230,7 @@ function runScript(scriptFile, args, taskName, onFinish) {
     logToClients(text, 'stdout');
 
     // Live real-time update on dashboard whenever an external job is captured or job applied
-    if (text.includes('SAVED EXTERNAL') || text.includes('APPLIED [') || text.includes('[Company Site Job Detected]')) {
+    if (text.includes('SAVED EXTERNAL') || text.includes('APPLIED') || text.includes('[Company Site Job Detected]')) {
       broadcastSSE('status', getStats());
       broadcastSSE('data-refresh', getData());
     }
@@ -501,6 +503,56 @@ const server = http.createServer((req, res) => {
     }
   }
 
+  // 3b-2. History dashboard (insights.html): KPIs, applied, Q&A, apply-manually
+  if (pathname === '/api/insights' && req.method === 'GET') {
+    try {
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(insights.getInsights()));
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: err.message }));
+    }
+    return;
+  }
+
+  if (pathname === '/api/insights/manual' && req.method === 'POST') {
+    let body = '';
+    req.on('data', (c) => { body += c; if (body.length > 10000) req.destroy(); });
+    req.on('end', () => {
+      try {
+        const { key, done } = JSON.parse(body || '{}');
+        const doneAt = insights.setManualDone(key, Boolean(done));
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, key, doneAt }));
+      } catch (err) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: err.message }));
+      }
+    });
+    return;
+  }
+
+  // 3c. Questions that stopped Auto-Apply, and your answers (questions.html)
+  if (pathname === '/api/questions') {
+    const send = (code, data) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(data)); };
+    if (req.method === 'GET') return send(200, failedQuestions.list());
+    if (req.method === 'POST') {
+      let body = '';
+      req.on('data', (c) => { body += c; if (body.length > 20000) req.destroy(); });
+      req.on('end', () => {
+        try {
+          const { question, answer } = JSON.parse(body || '{}');
+          failedQuestions.saveAnswer(question, answer);
+          send(200, failedQuestions.list());
+        } catch (err) {
+          send(400, { error: err instanceof SyntaxError ? 'Invalid request' : err.message });
+        }
+      });
+      return;
+    }
+    return send(405, { error: 'Method not allowed' });
+  }
+
   // 4. Download CSV or view generated external-jobs.html
   if (pathname === '/api/export/csv' && req.method === 'GET') {
     if (fs.existsSync(EXTERNAL_CSV)) {
@@ -637,6 +689,11 @@ server.listen(PORT, HOST, () => {
   console.log(`👉 Access URL: http://localhost:${PORT}`);
   console.log(`👉 Network URL: http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}:${PORT}`);
   console.log(`============================================================\n`);
+
+  if (process.env.DISABLE_CRON === 'true') {
+    console.log('⏸️  DISABLE_CRON=true — automatic refresh / apply timers are off.');
+    return;
+  }
 
   // Hourly Auto-Refresh Cron
   const AUTO_REFRESH_MINS = parseInt(process.env.REFRESH_INTERVAL_MINS, 10) || 60;
