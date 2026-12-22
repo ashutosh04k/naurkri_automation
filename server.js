@@ -5,8 +5,10 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { spawn } = require('child_process');
-const { CV, naukriProfileUrl } = require('./config');
+const { CV, naukriProfileUrl, resumeFileName, dashboardPassword } = require('./config');
+const naukriResume = require('./naukri-resume');
 
 const PORT = process.env.PORT || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -181,6 +183,25 @@ function isLocalRequest(req) {
   return true;
 }
 
+// Anything that isn't this computer must sign in with DASHBOARD_PASSWORD (any user name).
+const MIN_PASSWORD = 12;
+const passwordReady = dashboardPassword.length >= MIN_PASSWORD;
+const sha256 = (s) => crypto.createHash('sha256').update(s).digest();
+
+function hasPassword(req) {
+  const m = /^Basic\s+(\S+)$/i.exec(String(req.headers.authorization || ''));
+  if (!passwordReady || !m) return false;
+  const pair = Buffer.from(m[1], 'base64').toString('utf8');
+  const given = pair.slice(pair.indexOf(':') + 1);
+  return crypto.timingSafeEqual(sha256(given), sha256(dashboardPassword));
+}
+
+// The browser resends the password by itself, so refuse requests started by other websites.
+function fromOtherSite(req) {
+  if (!req.headers.origin) return false;
+  try { return new URL(req.headers.origin).host !== req.headers.host; } catch { return true; }
+}
+
 function runScript(scriptFile, args, taskName, onFinish) {
   if (activeTask) {
     throw new Error(`Another task is already running: ${activeTask.name}`);
@@ -266,7 +287,12 @@ function formatIST(d = new Date()) {
 
 // HTTP Server
 const server = http.createServer((req, res) => {
-  const reqUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  let reqUrl;
+  try { reqUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`); } catch {
+    res.writeHead(400, { 'Content-Type': 'text/plain' });
+    res.end('Bad request');
+    return;
+  }
   const pathname = reqUrl.pathname;
 
   // Enable basic CORS
@@ -277,6 +303,20 @@ const server = http.createServer((req, res) => {
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
     res.end();
+    return;
+  }
+
+  // Only the health check is open to everyone; Render and uptime pings need it.
+  const isHealth = (pathname === '/health' || pathname === '/api/health') && req.method === 'GET';
+  const allowed = isLocalRequest(req) || (hasPassword(req) && !fromOtherSite(req));
+  if (!allowed && !isHealth) {
+    if (!passwordReady) {
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(`This dashboard is locked. Set DASHBOARD_PASSWORD (at least ${MIN_PASSWORD} characters) and restart to open it from here.`);
+      return;
+    }
+    res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="Naukri dashboard", charset="UTF-8"', 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' });
+    res.end('Password required');
     return;
   }
 
@@ -306,7 +346,7 @@ const server = http.createServer((req, res) => {
   }
 
   // Health check endpoint for Render monitoring
-  if ((pathname === '/health' || pathname === '/api/health') && req.method === 'GET') {
+  if (isHealth) {
     const isBusy = Boolean(activeTask);
     const stats = getStats();
     res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -330,9 +370,7 @@ const server = http.createServer((req, res) => {
         nextScheduledRunIST: formatIST(nextAutoApplyTimestamp),
         nextScheduledRunUTC: new Date(nextAutoApplyTimestamp).toISOString(),
       },
-      lastRunResult: stats.lastRefreshText,
-      appliedJobsCount: stats.appliedCount,
-      externalJobsCount: stats.externalCount,
+      ...(allowed ? { lastRunResult: stats.lastRefreshText, appliedJobsCount: stats.appliedCount, externalJobsCount: stats.externalCount } : {}),
       uptimeSeconds: Math.floor(process.uptime()),
     }, null, 2));
     return;
@@ -391,7 +429,7 @@ const server = http.createServer((req, res) => {
   }
 
   // 3a. Resume for the hourly refresh. Uploading and viewing only work on this computer
-  // (the dashboard on Render is public, so there the PDF comes from a secret file).
+  // (on Render the PDF comes from a secret file, because uploads there are lost on restart).
   if (pathname === '/api/resume' || pathname === '/api/resume/file') {
     const local = isLocalRequest(req);
     const send = (code, body) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(body)); };

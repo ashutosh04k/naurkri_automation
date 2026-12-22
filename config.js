@@ -63,5 +63,7 @@ const geminiKey = g('GEMINI_KEY');
 const naukriProfileUrl = g('NAUKRI_PROFILE_URL', 'https://www.naukri.com/mnjuser/profile');
 // Name used for the resume PDF uploaded to Naukri (date is added). Falls back to NAME.
 const resumeFileName = g('RESUME_FILE_NAME') || g('NAME');
+// Needed to open the dashboard from anywhere except this computer (Render, phone, other devices).
+const dashboardPassword = g('DASHBOARD_PASSWORD');
 
-module.exports = { CV, CREDS, groqApiKey, geminiKey, naukriProfileUrl, resumeFileName };
+module.exports = { CV, CREDS, groqApiKey, geminiKey, naukriProfileUrl, resumeFileName, dashboardPassword };

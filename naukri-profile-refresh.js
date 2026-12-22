@@ -41,55 +41,30 @@ const log = (msg) => {
   try { fs.appendFileSync(LOG_FILE, line + '\n'); } catch {}
 };
 
+// Freshest source first: Render secret file, then the environment variable, then files in this folder.
 async function injectCookiesIfAvailable(ctx) {
-  const secretPaths = [
-    '/etc/secrets/session-env.txt',
-    '/etc/secrets/storage-state.json',
-    path.join(__dirname, 'session-env.txt'),
-    path.join(__dirname, 'storage-state.json'),
+  const readFile = (p) => () => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '');
+  const sources = [
+    ['/etc/secrets/session-env.txt', readFile('/etc/secrets/session-env.txt')],
+    ['/etc/secrets/storage-state.json', readFile('/etc/secrets/storage-state.json')],
+    ['NAUKRI_SESSION_BASE64 env', () => process.env.NAUKRI_SESSION_BASE64 || ''],
+    ...['session-env.txt', 'storage-state.json'].map((n) => path.join(__dirname, n)).map((p) => [p, readFile(p)]),
   ];
 
-  for (const p of secretPaths) {
-    if (fs.existsSync(p)) {
-      try {
-        const raw = fs.readFileSync(p, 'utf8').trim();
-        let parsed = null;
-        if (raw.startsWith('{') || raw.startsWith('[')) {
-          parsed = JSON.parse(raw);
-        } else {
-          try {
-            const decoded = Buffer.from(raw, 'base64').toString('utf8');
-            parsed = JSON.parse(decoded);
-          } catch {}
-        }
-
-        if (parsed) {
-          const cookies = Array.isArray(parsed) ? parsed : (parsed.cookies || []);
-          if (cookies.length > 0) {
-            await ctx.addCookies(cookies);
-            log(`Injected ${cookies.length} session cookies from ${p}`);
-            return true;
-          }
-        }
-      } catch (err) {
-        log(`Warning reading cookies from ${p}: ${err.message}`);
-      }
-    }
-  }
-
-  const envB64 = process.env.NAUKRI_SESSION_BASE64;
-  if (envB64) {
+  for (const [name, read] of sources) {
     try {
-      const decoded = Buffer.from(envB64.trim(), 'base64').toString('utf8');
-      const parsed = JSON.parse(decoded);
+      const raw = read().trim();
+      if (!raw) continue;
+      const parsed = JSON.parse(/^[{[]/.test(raw) ? raw : Buffer.from(raw, 'base64').toString('utf8'));
       const cookies = Array.isArray(parsed) ? parsed : (parsed.cookies || []);
       if (cookies.length > 0) {
         await ctx.addCookies(cookies);
-        log(`Injected ${cookies.length} session cookies from NAUKRI_SESSION_BASE64 env`);
+        log(`Injected ${cookies.length} session cookies from ${name}`);
         return true;
       }
     } catch (err) {
-      log(`Warning reading cookies from NAUKRI_SESSION_BASE64: ${err.message}`);
+      // A JSON error can quote part of the session, so don't log its text
+      log(`Warning: couldn't use the session from ${name}${err instanceof SyntaxError ? ' (not valid session data)' : `: ${err.message}`}`);
     }
   }
   return false;

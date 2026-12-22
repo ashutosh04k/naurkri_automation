@@ -130,7 +130,7 @@ Render runs headlessly in the cloud and cannot show a browser window for Google 
 ```bash
 npm run export-session
 ```
-This generates a file named `session-env.txt` (git-ignored) containing your encrypted session string.
+This generates a file named `session-env.txt` (git-ignored) containing your Naukri login session. It is **not encrypted**: anyone who has it can use your account, so never commit or share it.
 
 ### 2. Push repository to GitHub
 ```bash
@@ -145,18 +145,19 @@ git push origin main
 3. Render will auto-detect the **Docker** runtime from `Dockerfile`.
 4. Choose the **Free** instance plan.
 5. In **Environment Variables**, add:
-   - `NAUKRI_SESSION_BASE64`: *(Copy and paste the entire string from `session-env.txt`)*
+   - `DASHBOARD_PASSWORD`: *(at least 12 characters; without it the cloud dashboard stays locked)*
+   - `NAME`, `EMAIL`, `RESUME_FILE_NAME` and your other `.env` profile details and AI keys
    - `GOOGLE_EMAIL`: *(Your Google/Naukri email)*
    - `GOOGLE_PASSWORD`: *(Your password - used as fallback)*
    - `REFRESH_INTERVAL_MINS`: `60`
-6. In **Secret Files**, add your resume PDF with the file name `naukri-resume.pdf`. (The cloud dashboard is public, so it can't take uploads. Never commit the PDF to git.)
+6. In **Secret Files**, add `naukri-resume.pdf` (your resume) and `session-env.txt` (from step 1). Never commit either to git.
 7. Click **Deploy Web Service**.
 
 ### 4. Health & Live Monitoring
 Once deployed, Render gives you a live URL (`https://your-service.onrender.com`):
 - `https://your-service.onrender.com/health` → Shows current status, last refresh timestamp, next scheduled run, and uptime.
-- `https://your-service.onrender.com/refresh` → Triggers an instant refresh on demand.
-- `https://your-service.onrender.com/logs` → Displays recent refresh logs.
+- `https://your-service.onrender.com/` → The dashboard. Sign in with any user name and your `DASHBOARD_PASSWORD`.
+- `https://your-service.onrender.com/refresh-cron` → Triggers an instant refresh (needs the same password).
 
 > [!TIP]
 > To keep Render's free tier from sleeping, set up a free 15-minute ping on [cron-job.org](https://cron-job.org) or [UptimeRobot](https://uptimerobot.com) targeting `https://your-service.onrender.com/health`.

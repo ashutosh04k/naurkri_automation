@@ -12,6 +12,7 @@ applied-jobs.json
 .*-chrome-profile/
 .*-apply-profile/
 session-env.txt
+storage-state*.json
 *.tar.gz
 
 # resume / personal docs
@@ -19,8 +20,6 @@ session-env.txt
 
 # deps
 node_modules/
-<<<<<<< Updated upstream
-=======
 
 # questions answered by AI / fallback (personal answers)
 ai-questions.json
@@ -32,4 +31,3 @@ manual-applied.json
 
 # the resume uploaded on the dashboard (personal)
 resume/
->>>>>>> Stashed changes

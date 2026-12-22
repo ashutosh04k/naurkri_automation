@@ -16,3 +16,11 @@ services:
         sync: false
       - key: GOOGLE_PASSWORD
         sync: false
+      - key: DASHBOARD_PASSWORD
+        sync: false
+      - key: NAME
+        sync: false
+      - key: EMAIL
+        sync: false
+      - key: RESUME_FILE_NAME
+        sync: false

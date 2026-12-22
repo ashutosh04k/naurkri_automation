@@ -5,3 +5,7 @@ node_modules
 *.png
 naukri-session.tar.gz
 resume
+# login cookies
+storage-state*.json
+session-env.txt
+.naukri-chrome-profile
