@@ -428,18 +428,11 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // 3a. Resume for the hourly refresh. Uploading and viewing only work on this computer
-  // (on Render the PDF comes from a secret file, because uploads there are lost on restart).
+  // 3a. Resume for the hourly refresh. Only this computer or someone signed in gets this far.
   if (pathname === '/api/resume' || pathname === '/api/resume/file') {
-    const local = isLocalRequest(req);
     const send = (code, body) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(body)); };
     if (pathname === '/api/resume' && req.method === 'GET') {
-      const info = naukriResume.info();
-      return send(200, local ? { ...info, canUpload: true, nextName: naukriResume.uploadName(resumeFileName) } : { available: info.available, canUpload: false });
-    }
-    if (!local) {
-      req.resume();
-      return send(403, { error: 'The resume can only be uploaded or viewed on the computer running the dashboard.' });
+      return send(200, { ...naukriResume.info(), canUpload: true, nextName: naukriResume.uploadName(resumeFileName) });
     }
     if (pathname === '/api/resume/file' && req.method === 'GET') {
       const r = naukriResume.current();

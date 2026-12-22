@@ -719,17 +719,18 @@
       document.getElementById('nrView').classList.toggle('hidden', !(r.canUpload && r.available));
       if (r.available && r.canUpload) {
         name.textContent = r.originalName || 'naukri-resume.pdf';
-        const when = r.uploadedAt ? ` · uploaded here ${new Date(r.uploadedAt).toLocaleString()}` : ` · from the ${r.source}`;
-        meta.textContent = `${Math.round(r.size / 1024)} KB${when} · goes to Naukri as ${r.nextName}`;
-        meta.className = 'text-[11px] text-slate-400 mt-0.5';
+        const when = r.uploadedAt ? ` · uploaded here ${new Date(r.uploadedAt).toLocaleString()}` : ' · using the backup saved on Render';
+        const risk = r.uploadedAt && r.temporary ? {
+          missing: 'Render deletes this upload when it restarts, and there’s no backup. Add naukri-resume.txt (see the README).',
+          broken: 'Render deletes this upload when it restarts, and the backup naukri-resume.txt can’t be read. Add it again.',
+          different: 'When Render restarts it goes back to the backup, which is a different PDF. Update naukri-resume.txt.',
+        }[r.backupState] : '';
+        meta.textContent = `${Math.round(r.size / 1024)} KB${when} · goes to Naukri as ${r.nextName}${risk ? ` · ${risk}` : ''}`;
+        meta.className = `text-[11px] mt-0.5 ${risk ? 'text-amber-300' : 'text-slate-400'}`;
         document.getElementById('nrBtn').textContent = 'Replace PDF';
-      } else if (r.available) {
-        name.textContent = 'Resume ready';
-        meta.textContent = 'Upload and view only work on the computer running the dashboard.';
-        meta.className = 'text-[11px] text-slate-400 mt-0.5';
       } else {
         name.textContent = 'No resume uploaded';
-        meta.textContent = r.problem || (r.canUpload ? 'Upload your PDF (max 2 MB). The hourly refresh fails until you do.' : 'Add the PDF on the computer running the dashboard, or as the secret file naukri-resume.pdf on Render.');
+        meta.textContent = r.problem || 'Upload your PDF (max 2 MB). The hourly refresh fails until you do.';
         meta.className = 'text-[11px] text-amber-300 mt-0.5';
         document.getElementById('nrBtn').textContent = 'Upload PDF';
       }

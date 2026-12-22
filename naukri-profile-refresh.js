@@ -3,7 +3,7 @@
  * so the profile counts as "updated" every run.
  *
  * Only the PDF you uploaded on the dashboard (resume/naukri-resume.pdf) is ever uploaded,
- * or /etc/secrets/naukri-resume.pdf on Render. With no resume, the run fails and nothing changes.
+ * or its backup, the secret file naukri-resume.txt on Render. With no resume, the run fails and nothing changes.
  *
  * Hourly:  Windows Task Scheduler runs:  node naukri-profile-refresh.js   (off-screen Chrome)
  * Debug:   node naukri-profile-refresh.js login                           (visible Chrome window)
@@ -153,7 +153,7 @@ async function refreshProfile() {
   // Check the resume before opening Chrome, so a missing file fails fast
   const ready = naukriResume.current();
   if (!ready || ready.problem) {
-    const msg = ready && ready.problem ? ready.problem : 'No resume to upload. Upload your PDF on the Naukri dashboard first (or add /etc/secrets/naukri-resume.pdf on Render).';
+    const msg = ready && ready.problem ? ready.problem : 'No resume to upload. Upload your PDF on the Naukri dashboard first (on Render, also add the naukri-resume.txt backup).';
     log(`ERROR: ${msg}`);
     throw new Error(msg);
   }

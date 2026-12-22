@@ -150,7 +150,9 @@ git push origin main
    - `GOOGLE_EMAIL`: *(Your Google/Naukri email)*
    - `GOOGLE_PASSWORD`: *(Your password - used as fallback)*
    - `REFRESH_INTERVAL_MINS`: `60`
-6. In **Secret Files**, add `naukri-resume.pdf` (your resume) and `session-env.txt` (from step 1). Never commit either to git.
+6. In **Secret Files**, add these two. Never commit either to git.
+   - `session-env.txt`: the contents of the file from step 1.
+   - `naukri-resume.txt`: a backup of your resume as text. Secret files only take text, so copy it with `base64 -i resume/naukri-resume.pdf | pbcopy` and paste. You can also upload a PDF on the live dashboard, and that one is used first, but the free plan deletes it on every restart and the backup takes over. Update the backup when your resume changes. With a paid Render disk, set `RESUME_DIR` to a folder on it (e.g. `/data/resume`) and uploads are kept.
 7. Click **Deploy Web Service**.
 
 ### 4. Health & Live Monitoring
@@ -213,7 +215,7 @@ npm run apply:dry  # Dry run — shows matches without applying
 | Symptom | Fix |
 |---|---|
 | `Google login did not complete` | Run `npm run login` and approve the 2-step verification prompt manually. |
-| `No resume to upload` | Upload your PDF on the dashboard (or add the `naukri-resume.pdf` secret file on Render). |
+| `No resume to upload` | Upload your PDF on the dashboard (on Render, also add the `naukri-resume.txt` backup). |
 | `couldn’t find Naukri’s “Update resume” upload` / `upload did not stick` | Naukri changed its resume section — check `naukri-refresh-error-*.png`. |
 | No jobs found (`Found 0 listings`) | Normal if no fresh jobs posted today for that search — try again tomorrow. |
 | Any other error | Check `naukri-refresh-error-*.png` — screenshots of exactly what the browser saw. |
