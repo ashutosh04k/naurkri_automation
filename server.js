@@ -11,6 +11,7 @@ const { CV, naukriProfileUrl, resumeFileName, dashboardPassword } = require('./c
 const naukriResume = require('./naukri-resume');
 const insights = require('./insights');
 const failedQuestions = require('./failed-questions');
+const externalStore = require('./external-store');
 
 const PORT = process.env.PORT || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -138,7 +139,7 @@ function getData() {
   try {
     if (fs.existsSync(EXTERNAL_FILE)) {
       const extObj = JSON.parse(fs.readFileSync(EXTERNAL_FILE, 'utf8'));
-      externalList = sortExternalJobs(extObj);
+      externalList = sortExternalJobs(extObj).map((j) => ({ ...j, day: externalStore.dayOf(j) }));
     }
   } catch {}
 
@@ -551,6 +552,23 @@ const server = http.createServer((req, res) => {
       return;
     }
     return send(405, { error: 'Method not allowed' });
+  }
+
+  // 3d. Delete company-site jobs by the date they were found
+  if (pathname === '/api/external/delete' && req.method === 'POST') {
+    const send = (code, data) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(data)); };
+    let body = '';
+    req.on('data', (c) => { body += c; if (body.length > 20000) req.destroy(); });
+    req.on('end', () => {
+      try {
+        const deleted = externalStore.deleteDays(JSON.parse(body || '{}').days);
+        broadcastSSE('data-refresh', getData());
+        send(200, { ok: true, deleted });
+      } catch (err) {
+        send(400, { error: err instanceof SyntaxError ? 'Invalid request' : err.message });
+      }
+    });
+    return;
   }
 
   // 4. Download CSV or view generated external-jobs.html

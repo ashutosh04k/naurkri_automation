@@ -457,7 +457,6 @@
       }
       if (stats.externalCount != null) {
         document.getElementById('statExternalCount').textContent = stats.externalCount;
-        document.getElementById('badgeExternalCount').textContent = stats.externalCount;
       }
       if (stats.lastRefreshText) {
         document.getElementById('statLastRefresh').textContent = stats.lastRefreshText;
@@ -574,6 +573,7 @@
       globalData = data;
       updateStatusUI(data.stats);
       renderProfile(data.profile);
+      document.getElementById('badgeExternalCount').textContent = data.externalList.filter((j) => groupOf(j) !== 'older').length;
       
       const searchVal = (document.getElementById('sidebarSearchInput')?.value || '').trim();
       if (searchVal) {
@@ -608,14 +608,7 @@
       });
     }
 
-    function renderExternalJobs(list) {
-      const container = document.getElementById('tabContentExternal');
-      if (!list || list.length === 0) {
-        container.innerHTML = `<div class="text-center py-12 text-slate-500 text-xs">No external jobs captured yet. Run Auto Apply to discover company-site postings!</div>`;
-        return;
-      }
-
-      container.innerHTML = list.map(item => {
+    function externalCard(item) {
         const isNew = item.extractedAtTimestamp && (Date.now() - item.extractedAtTimestamp < 24 * 60 * 60 * 1000);
         return `
         <div class="job-card p-3.5 rounded-xl bg-slate-900/60 border ${isNew ? 'border-indigo-500/50 shadow-sm shadow-indigo-500/10' : 'border-surface-border'} hover:border-indigo-500/70 transition flex flex-col justify-between space-y-2.5">
@@ -651,7 +644,73 @@
           </div>
         </div>
       `;
+    }
+
+    // External jobs by the India date they were found. Dates before HISTORY_FROM sit together under "Older jobs".
+    const HISTORY_FROM = '2026-12-22';
+    const openDays = new Map();       // day → true/false once you open or close it
+    const selectedDays = new Set();
+    const dayLabel = (day) => {
+      if (day === 'older') return 'Older jobs';
+      const today = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+      const text = new Date(`${day}T00:00:00Z`).toLocaleDateString('en-IN', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
+      return day === today ? `Today, ${text}` : text;
+    };
+    const groupOf = (j) => (/^\d{4}/.test(j.day || '') && j.day >= HISTORY_FROM ? j.day : 'older');
+
+    function renderExternalJobs(list) {
+      const container = document.getElementById('tabContentExternal');
+      const searching = Boolean((document.getElementById('sidebarSearchInput')?.value || '').trim());
+      const groups = new Map();
+      for (const j of list || []) {
+        const g = groupOf(j);
+        if (!groups.has(g)) groups.set(g, []);
+        groups.get(g).push(j);
+      }
+      const days = [...groups.keys()].sort((a, b) => (a === 'older') - (b === 'older') || b.localeCompare(a));
+      const all = new Set((globalData.externalList || []).map(groupOf));
+      for (const d of selectedDays) if (!all.has(d)) selectedDays.delete(d);
+      if (!days.length) {
+        container.innerHTML = `<div class="text-center py-12 text-slate-500 text-xs">${searching ? 'No jobs match your search.' : 'No external jobs captured yet. Run Auto Apply to discover company-site postings!'}</div>`;
+        return;
+      }
+      const newest = days.find((d) => d !== 'older');
+      const bar = searching ? '' : `
+        <div class="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+          <span>${selectedDays.size ? `${selectedDays.size} date${selectedDays.size === 1 ? '' : 's'} selected` : 'Tick dates to delete them together'}</span>
+          <button onclick="deleteSelectedDays()" ${selectedDays.size ? '' : 'disabled'} class="px-2.5 py-1 rounded-lg border border-rose-500/40 text-rose-300 hover:bg-rose-500/10 disabled:opacity-40 disabled:hover:bg-transparent transition">Delete selected</button>
+        </div>`;
+      container.innerHTML = bar + days.map((day) => {
+        const jobs = groups.get(day);
+        const open = searching || (openDays.has(day) ? openDays.get(day) : day === newest);
+        return `
+        <section class="rounded-xl border border-surface-border">
+          <div class="flex items-center gap-2 px-3 py-2 bg-slate-900/60 rounded-xl">
+            ${searching ? '' : `<input type="checkbox" aria-label="Select ${dayLabel(day)}" ${selectedDays.has(day) ? 'checked' : ''} onchange="selectDay('${day}', this.checked)">`}
+            <button onclick="toggleDay('${day}', ${!open})" aria-expanded="${open}" class="flex-1 flex items-center justify-between text-xs font-semibold text-slate-200">
+              <span>${dayLabel(day)}</span>
+              <span class="text-slate-400 font-normal">${jobs.length} job${jobs.length === 1 ? '' : 's'} ${open ? '▾' : '▸'}</span>
+            </button>
+          </div>
+          ${open ? `<div class="p-2 space-y-3">${jobs.map(externalCard).join('')}</div>` : ''}
+        </section>`;
       }).join('');
+    }
+    function selectDay(day, on) { selectedDays[on ? 'add' : 'delete'](day); filterSidebarList(); }
+    function toggleDay(day, open) { openDays.set(day, open); filterSidebarList(); }
+    async function deleteSelectedDays() {
+      const jobs = globalData.externalList.filter((j) => selectedDays.has(groupOf(j)));
+      const names = [...selectedDays].map(dayLabel).join('; ');
+      if (!jobs.length || !confirm(`Delete ${jobs.length} external job${jobs.length === 1 ? '' : 's'} from: ${names}?\n\nThey leave the list, CSV and HTML, and Auto Apply won’t add them again.`)) return;
+      try {
+        const res = await fetch('/api/external/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ days: [...new Set(jobs.map((j) => j.day))] }) });
+        const out = await res.json();
+        if (!res.ok) throw new Error(out.error);
+        selectedDays.clear();
+        await loadData();
+      } catch (err) {
+        alert(`Not deleted: ${err.message || 'the dashboard didn’t answer'}`);
+      }
     }
 
     function renderAppliedJobs(list) {

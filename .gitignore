@@ -30,6 +30,9 @@ qa-history.json.tmp
 manual-applied.json
 # questions that stopped Auto-Apply, and your answers to them
 failed-questions.json
+# company-site jobs deleted on the dashboard
+external-deleted.json
+*.damaged
 custom-answers.json
 
 # the resume uploaded on the dashboard (personal)

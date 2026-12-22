@@ -11,13 +11,11 @@ const fs   = require('fs');
 const { CV, groqApiKey, geminiKey } = require('./config');
 const { handleApplicationDrawer } = require('./naukri-form-ai');
 const { isChatOpen } = require('./naukri-chatbot');
+const { loadExternal, loadDeleted, exportExternal } = require('./external-store');
 
 const PROFILE_DIR  = path.join(__dirname, '.naukri-chrome-profile');
 const LOG_FILE     = path.join(__dirname, 'naukri-apply.log');
 const APPLIED_FILE = path.join(__dirname, 'applied-jobs.json');
-const EXTERNAL_FILE = path.join(__dirname, 'external-jobs.json');
-const EXTERNAL_CSV  = path.join(__dirname, 'external-jobs.csv');
-const EXTERNAL_HTML = path.join(__dirname, 'external-jobs.html');
 const DRY_RUN      = process.argv.includes('--dry-run');
 
 // ── Search config ─────────────────────────────────────────────────────────────
@@ -91,58 +89,6 @@ function isBlockedByUrl(url) {
 function isBlockedCompany(company) {
   const c = ' ' + normalize(company) + ' ';
   return BLOCKED.some((name) => c.includes(' ' + name + ' '));
-}
-
-// ── External (company-site) job storage ──────────────────────────────────────
-// Keyed by Naukri URL so the same job is never recorded twice across runs
-const loadExternal = () => {
-  try { return JSON.parse(fs.readFileSync(EXTERNAL_FILE, 'utf8')); }
-  catch { return {}; }
-};
-
-const csvCell = (v = '') => `"${String(v).replace(/"/g, '""')}"`;
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) =>
-  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-
-function exportExternal(external) {
-  fs.writeFileSync(EXTERNAL_FILE, JSON.stringify(external, null, 2));
-
-  const rows = Object.values(external)
-    .sort((a, b) => (b.extractedAtTimestamp || 0) - (a.extractedAtTimestamp || 0));
-
-  // CSV with Extracted At timestamp
-  const headers = ['Title', 'Company', 'Location', 'Experience', 'Extracted At', 'Company Apply Link', 'Naukri Link'];
-  const keys    = ['title', 'company', 'location', 'experience', 'extractedAt', 'externalUrl', 'naukriUrl'];
-  const csv = [headers, ...rows.map((r) => keys.map((k) => r[k] || r['postedOn'] || ''))]
-    .map((row) => row.map(csvCell).join(','))
-    .join('\n');
-  fs.writeFileSync(EXTERNAL_CSV, '\uFEFF' + csv);
-
-  // HTML document
-  const link = (u, label) => (u ? `<a href="${esc(u)}" target="_blank">${label}</a>` : '<span class="na">not captured</span>');
-  const html = `<!doctype html>
-<html><head><meta charset="utf-8"><title>Company-site jobs</title>
-<style>
-  body { font-family: system-ui, sans-serif; margin: 32px; color: #222; }
-  h1 { margin-bottom: 4px; } p.meta { color: #666; margin-top: 0; }
-  table { border-collapse: collapse; width: 100%; font-size: 14px; }
-  th, td { border-bottom: 1px solid #ddd; padding: 8px 10px; text-align: left; vertical-align: top; }
-  th { background: #f5f5f5; position: sticky; top: 0; }
-  tr:hover td { background: #fafafa; }
-  a { color: #1a5fd0; } .na { color: #aaa; }
-  .badge { background: #e0e7ff; color: #3730a3; padding: 2px 6px; border-radius: 4px; font-size: 12px; }
-</style></head><body>
-<h1>Jobs that apply on company site</h1>
-<p class="meta">${rows.length} jobs · last updated ${esc(formatIST())}</p>
-<table>
-<tr><th>#</th><th>Title</th><th>Company</th><th>Location</th><th>Experience</th><th>Extracted At</th><th>Apply Link</th><th>Naukri</th></tr>
-${rows.map((r, i) => `<tr>
-  <td>${i + 1}</td><td><b>${esc(r.title)}</b></td><td>${esc(r.company)}</td>
-  <td>${esc(r.location)}</td><td>${esc(r.experience)}</td><td><span class="badge">${esc(r.extractedAt || r.foundOn || 'Recent')}</span></td>
-  <td>${link(r.externalUrl, 'Company site ↗')}</td><td>${link(r.naukriUrl, 'Listing ↗')}</td>
-</tr>`).join('\n')}
-</table></body></html>`;
-  fs.writeFileSync(EXTERNAL_HTML, html);
 }
 
 // ── Read job details from a Naukri job page ──────────────────────────────────
@@ -325,8 +271,8 @@ async function fillApplyModal(page) {
 }
 
 // ── Try to apply to a single job ──────────────────────────────────────────────
-async function applyToJob(page, jobUrl, applied, external) {
-  if (applied.has(jobUrl) || external[jobUrl]) return 'skipped';
+async function applyToJob(page, jobUrl, applied, external, deleted) {
+  if (applied.has(jobUrl) || external[jobUrl] || deleted[jobUrl]) return 'skipped';
   if (isBlockedByUrl(jobUrl)) return 'blocked-company';
 
   try {
@@ -484,6 +430,7 @@ async function applyToJob(page, jobUrl, applied, external) {
 (async () => {
   const applied  = loadApplied();
   const external = loadExternal();
+  const deleted = loadDeleted(); // company-site jobs you removed on the dashboard
   for (const [url, job] of Object.entries(external)) {
     if (isBlockedCompany(job.company)) delete external[url];
   }
@@ -537,7 +484,7 @@ async function applyToJob(page, jobUrl, applied, external) {
       for (const url of links) {
         if (count >= MAX_PER_RUN) break outer;
 
-        const result = await applyToJob(page, url, applied, external);
+        const result = await applyToJob(page, url, applied, external, deleted);
 
         if (result === 'applied' || result === 'dry-run') {
           count++;
